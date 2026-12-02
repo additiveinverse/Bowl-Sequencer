@@ -1,3 +1,5 @@
+import { Body, Box, Cylinder, Material, ContactMaterial, Sphere, Vec3, World } from 'cannon-es'
+
 export const PIN_LAYOUT = [
   { id: 0, x: 0, y: 0.55 },
   { id: 1, x: -0.05, y: 0.63 }, { id: 2, x: 0.05, y: 0.63 },
@@ -6,104 +8,112 @@ export const PIN_LAYOUT = [
   { id: 8, x: 0.05, y: 0.79 }, { id: 9, x: 0.15, y: 0.79 },
 ]
 
-const TRAJECTORY_SAMPLES = 101
-const BALL_PIN_RADIUS = 0.047
-const PIN_CONTACT_RADIUS = 0.14
-const KNOCKDOWN_THRESHOLD = 0.1
+export const SHOT_DURATION = 2.8
+export const MAX_THROW_ANGLE = 20
+const STEP = 1 / 60
+const BALL_RADIUS = 0.035
+const PIN_HEIGHT = 0.12
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value))
 }
 
-export function getBallPosition(aim, spin, power, progress) {
-  const t = clamp(progress, 0, 1)
-  const frictionProgress = clamp((t - 0.2) / 0.8, 0, 1)
-  const friction = frictionProgress * frictionProgress * (3 - 2 * frictionProgress)
-  const lateralDeflection = spin * (0.12 + (1 - power) * 0.07) * friction
-  return {
-    x: clamp(aim * 0.4 + lateralDeflection, -0.5, 0.5),
-    y: -1 + 2 * t,
+function addBox(world, material, halfExtents, position) {
+  const body = new Body({ mass: 0, material, shape: new Box(new Vec3(...halfExtents)) })
+  body.position.set(...position)
+  world.addBody(body)
+}
+
+export function simulateThrow({ standingPins, aim, angle = 0, power, spin, weight = 12, bumpers = false }) {
+  const world = new World({ gravity: new Vec3(0, -9.82, 0) })
+  world.allowSleep = false
+  const surface = new Material('surface')
+  const bumperMaterial = new Material('bumper')
+  const ballMaterial = new Material('ball')
+  const pinMaterial = new Material('pin')
+  world.addContactMaterial(new ContactMaterial(surface, ballMaterial, { friction: 0.08, restitution: 0.25 }))
+  world.addContactMaterial(new ContactMaterial(bumperMaterial, ballMaterial, { friction: 0, restitution: 0.95 }))
+  world.addContactMaterial(new ContactMaterial(surface, pinMaterial, { friction: 0.2, restitution: 0.05 }))
+  world.addContactMaterial(new ContactMaterial(ballMaterial, pinMaterial, { friction: 0.2, restitution: 0.25 }))
+  world.addContactMaterial(new ContactMaterial(pinMaterial, pinMaterial, { friction: 0.2, restitution: 0.45 }))
+
+  addBox(world, surface, [0.5, 0.1, 5], [0, -0.1, 4.5])
+  for (const side of [-1, 1]) {
+    addBox(world, surface, [0.1, 0.1, 5], [side * 0.6, -0.19, 4.5])
+    addBox(world, surface, [0.02, 0.3, 5], [side * 0.72, 0, 4.5])
+    if (bumpers) addBox(world, bumperMaterial, [0.02, 0.12, 5], [side * 0.52, 0.08, 4.5])
   }
-}
 
-export function getBallRotation(spin, progress) {
-  const t = clamp(progress, 0, 1)
-  return t * Math.PI * 10 + spin * t * Math.PI * 3.5
-}
+  const ball = new Body({ mass: clamp(weight, 6, 16) * 0.453592, material: ballMaterial, shape: new Sphere(BALL_RADIUS), linearDamping: 0.01 })
+  ball.position.set(clamp(aim, -1, 1) * 0.4, BALL_RADIUS, 0)
+  const speed = 1.5 + clamp(power, 0.2, 1) * 0.8
+  const launchAngle = clamp(angle, -1, 1) * MAX_THROW_ANGLE * Math.PI / 180
+  ball.velocity.set(speed * Math.sin(launchAngle), 0, speed * Math.cos(launchAngle))
+  ball.angularVelocity.set(ball.velocity.z / BALL_RADIUS, spin * 10, 0)
+  world.addBody(ball)
 
-function getPinDistance(position, pin) {
-  return Math.hypot(position.x - pin.x, position.y - pin.y)
-}
+  const pinBodies = standingPins.map((id) => {
+    const layout = PIN_LAYOUT[id]
+    const body = new Body({ mass: 0.16, material: pinMaterial, linearDamping: 0.08, angularDamping: 0.08 })
+    const shape = new Cylinder(0.019, 0.031, PIN_HEIGHT, 12)
+    body.addShape(shape)
+    body.position.set(layout.x, PIN_HEIGHT / 2 + 0.001, layout.y + 1)
+    world.addBody(body)
+    return { id, body }
+  })
 
-export function simulateThrow({ standingPins, aim, power, spin }) {
-  const trajectory = Array.from({ length: TRAJECTORY_SAMPLES }, (_, index) => {
-    const progress = index / (TRAJECTORY_SAMPLES - 1)
-    const point = getBallPosition(aim, spin, power, progress)
-    return {
-      x: Number(point.x.toFixed(3)),
-      y: Number(point.y.toFixed(3)),
+  const snapshots = []
+  let gutter = false
+  let firstPinHit = null
+  let impactX = 0
+  let impactY = 1
+  let impactFrame = null
+  ball.addEventListener('collide', (event) => {
+    const hit = pinBodies.find(({ body }) => body === event.body)
+    if (hit && firstPinHit === null && !gutter) {
+      firstPinHit = hit.id
+      impactX = ball.position.x
+      impactY = clamp(ball.position.z / 2, 0, 1)
+      impactFrame = snapshots.length
     }
   })
-  const pins = standingPins
-    .map((id) => PIN_LAYOUT[id])
-    .sort((a, b) => a.y - b.y || a.x - b.x)
-  const energies = new Map(pins.map((pin) => [pin.id, 0]))
-  const directHits = new Map()
 
-  for (const pin of pins) {
-    let closestDistance = Infinity
-    let contactProgress = null
-
-    trajectory.forEach((point, index) => {
-      const distance = getPinDistance(point, pin)
-      if (distance < closestDistance) {
-        closestDistance = distance
-        contactProgress = index / (TRAJECTORY_SAMPLES - 1)
+  for (let index = 0; index <= Math.round(SHOT_DURATION / STEP); index += 1) {
+    const progress = clamp(ball.position.z / 2, 0, 1)
+    if (!bumpers && Math.abs(ball.position.x) > 0.5) gutter = true
+    if (gutter) {
+      ball.applyForce(new Vec3(Math.sign(ball.position.x) * ball.mass * 1.5, 0, 0))
+    } else {
+      const hook = clamp((progress - 0.2) / 0.8, 0, 1)
+      ball.applyForce(new Vec3(spin * hook * ball.mass * 0.8, 0, 0))
+    }
+    const pinStates = pinBodies.map(({ id, body }) => {
+      const up = body.quaternion.vmult(new Vec3(0, 1, 0))
+      return {
+        id,
+        x: body.position.x,
+        y: body.position.z - 1,
+        tilt: Math.acos(clamp(up.y, -1, 1)),
+        direction: Math.sign(up.x) || 1,
       }
     })
-
-    if (closestDistance <= BALL_PIN_RADIUS) {
-      const energy = power * (1 - closestDistance / BALL_PIN_RADIUS)
-      energies.set(pin.id, energy)
-      directHits.set(pin.id, contactProgress)
-    }
+    snapshots.push({ ball: { x: ball.position.x, y: ball.position.z - 1, height: ball.position.y }, pins: pinStates })
+    world.step(STEP)
   }
 
-  for (const pin of pins) {
-    const energy = energies.get(pin.id)
-    if (energy < KNOCKDOWN_THRESHOLD) continue
-
-    for (const downstreamPin of pins) {
-      const depth = downstreamPin.y - pin.y
-      if (depth <= 0 || depth > 0.1) continue
-
-      const distance = Math.hypot(downstreamPin.x - pin.x, depth)
-      if (distance >= PIN_CONTACT_RADIUS) continue
-
-      const transferredEnergy = energy * 0.95 * (1 - distance / (PIN_CONTACT_RADIUS + 0.08))
-      if (transferredEnergy > energies.get(downstreamPin.id)) {
-        energies.set(downstreamPin.id, transferredEnergy)
-      }
-    }
-  }
-
-  const knockedPins = pins
-    .filter((pin) => energies.get(pin.id) >= KNOCKDOWN_THRESHOLD)
-    .map((pin) => pin.id)
-  const pinfall = knockedPins.map((id) => ({ id, energy: energies.get(id) }))
-  const remainingPins = standingPins.filter((pin) => !knockedPins.includes(pin))
-  const firstHit = [...directHits.entries()].sort((a, b) => a[1] - b[1])[0]
-  const impactProgress = firstHit ? firstHit[1] : 1
-  const impactPosition = getBallPosition(aim, spin, power, impactProgress)
-
+  const finalPins = snapshots.at(-1).pins
+  const knockedPins = finalPins.filter((pin) => {
+    const spot = PIN_LAYOUT[pin.id]
+    return pin.tilt > Math.PI / 4 || Math.hypot(pin.x - spot.x, pin.y - spot.y) > 0.035
+  }).map((pin) => pin.id)
   return {
+    snapshots,
     knockedPins,
-    pinfall,
-    remainingPins,
-    trajectory,
-    impactX: impactPosition.x,
-    impactY: impactProgress,
-    firstPinHit: firstHit ? firstHit[0] : null,
-    gutter: trajectory.some((point) => Math.abs(point.x) > 0.46),
+    remainingPins: standingPins.filter((id) => !knockedPins.includes(id)),
+    firstPinHit,
+    impactX,
+    impactY,
+    impactFrame,
+    gutter,
   }
 }

@@ -1,5 +1,36 @@
 # Project Log
 
+## 2026-12-01 — Physical lane and controller spin
+
+### Challenges
+- The previous trajectory was an analytic curve, and a gutter flag did not stop the ball from interacting with the deck. Pinfall was an energy calculation rather than physical motion.
+- Increasing pin size changes both readability and how closely physical pins interact, so strike availability needs testing alongside visual scale.
+- Narrowing the canvas lane also brings the projected pin centers closer together, so the pin silhouette needs to stay readable without changing collision outcomes.
+
+### What We Learned
+- A gravity-driven rigid-body world can be simulated before a throw and replayed in the existing canvas, keeping the visible motion and scoring based on the same deterministic result.
+- Pin position as well as tilt matters: a pin pushed off its spot is no longer standing for scoring, even if it stays upright.
+- Standard browser gamepads expose sticks and buttons, not a portable Wii Remote tilt signal.
+- A bowling-pin silhouette needs a rounded head, narrow striped neck, and fuller lower body; the previous broad base and low stripe read more like a pawn.
+
+### Changed Assumptions
+- Pin and ball collisions now use 3D rigid bodies and gravity; spin-induced hook remains an arcade force rather than a full oil/friction model.
+- The ball weight can be changed before every roll, including within a frame. Surviving pins are respotted for the next roll.
+
+### Decisions
+- Enlarged rendered pins by 35%, added real lowered gutters and optional bumper walls, and retained a 2D projection for the playfield.
+- Separated release position from throw angle so cross-lane and bumper bank shots are possible. The D-pad sets position, the left stick sets angle and power, the right stick sets spin, and the south face button rolls or continues; Shift + left/right sets angle on the keyboard.
+- Gave bumpers a low-friction, high-restitution contact so angled shots can actually rebound toward the pin deck rather than slide along the wall.
+- Used 6–16 lb ball weights; mass affects physical impacts. A new game resets weight to 12 lb and retains the bumper setting.
+- Narrowed the lane around the arrow markers, reduced the unused outer boards, and restored a deeper near-to-far taper. A minimum deck width keeps the rack readable on smaller screens.
+- Redrew the pins without rescaling the physics world; the result is still an arcade perspective, not a regulation-scale lane.
+
+### Open Questions
+- Does the pin carry, gutter behavior, and control feel need tuning after play-testing on physical controllers and lower-powered devices?
+
+### Next Experiment
+- Play full games with and without bumpers at several weights, and profile precomputed throws on the target Raspberry Pi.
+
 ## 2026-11-22 — First playable pass
 
 ### Challenges

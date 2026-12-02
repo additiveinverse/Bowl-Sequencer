@@ -1,13 +1,16 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { getBallPosition, getBallRotation, PIN_LAYOUT, simulateThrow } from './bowling.js'
+import { MAX_THROW_ANGLE, PIN_LAYOUT, SHOT_DURATION, simulateThrow } from './bowling.js'
 import { getFrameTransition, getScorecard } from './scoring.js'
 import { playPinImpact, setSoundMuted, startRollSound, stopRollSound } from './sound.js'
 
 const canvas = ref(null)
 const aim = ref(0)
+const angle = ref(0)
 const power = ref(0.72)
 const spin = ref(0)
+const weight = ref(12)
+const bumpers = ref(false)
 const pins = ref(Array.from({ length: 10 }, (_, index) => index))
 const frames = ref(Array.from({ length: 10 }, () => ({ rolls: [], complete: false })))
 const currentFrame = ref(0)
@@ -15,13 +18,17 @@ const phase = ref('ready')
 const soundEnabled = ref(true)
 const ballProgress = ref(0)
 const lastRoll = ref(null)
-const fallenPins = ref([])
 const trail = ref([])
 const impactFlash = ref(null)
+const gamepadConnected = ref(false)
 
 let animationFrame = 0
 let throwStartedAt = 0
 let resizeObserver
+let shot = null
+let impactPlayed = false
+let previousGamepadButton = false
+let lastAnimationTime = 0
 
 const scorecard = computed(() => getScorecard(frames.value))
 const currentFrameState = computed(() => frames.value[currentFrame.value])
@@ -53,11 +60,20 @@ function getRollLabel(frameIndex, previousRolls, pinsDown, gutter) {
 
 function launch() {
   if (phase.value !== 'ready') return
+  shot = simulateThrow({
+    standingPins: pins.value,
+    aim: aim.value,
+    angle: angle.value,
+    power: power.value,
+    spin: spin.value,
+    weight: weight.value,
+    bumpers: bumpers.value,
+  })
   phase.value = 'rolling'
   ballProgress.value = 0
   trail.value = []
   impactFlash.value = null
-  fallenPins.value = []
+  impactPlayed = false
   startRollSound()
   throwStartedAt = performance.now()
 }
@@ -66,14 +82,8 @@ function finishThrow() {
   stopRollSound()
   const frameIndex = currentFrame.value
   const previousRolls = currentFrameState.value.rolls
-  const simulation = simulateThrow({
-    standingPins: pins.value,
-    aim: aim.value,
-    power: power.value,
-    spin: spin.value,
-  })
+  const simulation = shot
   const pinsDown = simulation.knockedPins.length
-  playPinImpact(pinsDown)
   const rolls = [...previousRolls, pinsDown]
   const transition = getFrameTransition(frameIndex, rolls)
 
@@ -88,19 +98,6 @@ function finishThrow() {
     transition,
   }
 
-  const now = performance.now()
-  fallenPins.value = simulation.pinfall.map(({ id, energy }) => {
-    const position = PIN_LAYOUT[id]
-    return {
-      id,
-      energy,
-      startAt: now + Math.max(0, (position.y - 0.55) * 650),
-      direction: Math.sign(position.x - simulation.impactX) || (id % 2 ? 1 : -1),
-    }
-  })
-  if (simulation.firstPinHit !== null) {
-    impactFlash.value = { startedAt: now, progress: simulation.impactY, x: simulation.impactX }
-  }
   phase.value = 'result'
 }
 
@@ -127,7 +124,7 @@ function advance() {
   lastRoll.value = null
   ballProgress.value = 0
   trail.value = []
-  fallenPins.value = []
+  shot = null
   impactFlash.value = null
   phase.value = 'ready'
 }
@@ -135,15 +132,17 @@ function advance() {
 function restartGame() {
   stopRollSound()
   aim.value = 0
+  angle.value = 0
   power.value = 0.72
   spin.value = 0
+  weight.value = 12
   pins.value = Array.from({ length: 10 }, (_, index) => index)
   frames.value = Array.from({ length: 10 }, () => ({ rolls: [], complete: false }))
   currentFrame.value = 0
   phase.value = 'ready'
   ballProgress.value = 0
   lastRoll.value = null
-  fallenPins.value = []
+  shot = null
   trail.value = []
   impactFlash.value = null
 }
@@ -162,16 +161,22 @@ function drawPin(context, x, y, scale, rotation, alpha, radius) {
   context.shadowBlur = 12 * scale
   context.fillStyle = '#fffaff'
   context.beginPath()
-  context.moveTo(-radius * 0.7, radius * 1.15)
-  context.bezierCurveTo(-radius * 0.45, radius * 0.5, -radius * 0.6, -radius * 0.1, -radius * 0.34, -radius * 0.52)
-  context.quadraticCurveTo(-radius * 0.64, -radius * 1.25, 0, -radius * 1.28)
-  context.quadraticCurveTo(radius * 0.64, -radius * 1.25, radius * 0.34, -radius * 0.52)
-  context.bezierCurveTo(radius * 0.6, -radius * 0.1, radius * 0.45, radius * 0.5, radius * 0.7, radius * 1.15)
-  context.quadraticCurveTo(0, radius * 1.48, -radius * 0.7, radius * 1.15)
+  context.moveTo(-radius * 0.3, radius * 1.3)
+  context.bezierCurveTo(-radius * 0.46, radius * 1.25, -radius * 0.53, radius * 0.83, -radius * 0.47, radius * 0.43)
+  context.bezierCurveTo(-radius * 0.43, radius * 0.1, -radius * 0.2, -radius * 0.18, -radius * 0.2, -radius * 0.52)
+  context.bezierCurveTo(-radius * 0.2, -radius * 0.73, -radius * 0.28, -radius * 0.87, -radius * 0.27, -radius * 1.05)
+  context.bezierCurveTo(-radius * 0.26, -radius * 1.36, -radius * 0.14, -radius * 1.48, 0, -radius * 1.48)
+  context.bezierCurveTo(radius * 0.14, -radius * 1.48, radius * 0.26, -radius * 1.36, radius * 0.27, -radius * 1.05)
+  context.bezierCurveTo(radius * 0.28, -radius * 0.87, radius * 0.2, -radius * 0.73, radius * 0.2, -radius * 0.52)
+  context.bezierCurveTo(radius * 0.2, -radius * 0.18, radius * 0.43, radius * 0.1, radius * 0.47, radius * 0.43)
+  context.bezierCurveTo(radius * 0.53, radius * 0.83, radius * 0.46, radius * 1.25, radius * 0.3, radius * 1.3)
+  context.quadraticCurveTo(0, radius * 1.38, -radius * 0.3, radius * 1.3)
   context.fill()
   context.shadowBlur = 0
+  context.clip()
   context.fillStyle = '#ff4fa6'
-  context.fillRect(-radius * 0.45, -radius * 0.12, radius * 0.9, Math.max(2, radius * 0.14))
+  context.fillRect(-radius * 0.3, -radius * 0.65, radius * 0.6, radius * 0.12)
+  context.fillRect(-radius * 0.3, -radius * 0.42, radius * 0.6, radius * 0.12)
   context.restore()
 }
 
@@ -223,7 +228,9 @@ function drawLane(now = performance.now()) {
   const laneBottom = height * 0.96
   const laneHeight = laneBottom - laneTop
   const laneY = (progress) => laneTop + (1 - progress) * laneHeight
-  const laneWidthAt = (y) => width * (0.48 + 0.22 * clamp((y - laneTop) / laneHeight, 0, 1))
+  const topHalf = Math.max(width * 0.09, 50)
+  const bottomHalf = topHalf * 1.85
+  const laneWidthAt = (y) => 2 * (topHalf + (bottomHalf - topHalf) * clamp((y - laneTop) / laneHeight, 0, 1))
 
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
@@ -235,21 +242,30 @@ function drawLane(now = performance.now()) {
   context.save()
   context.translate(shake, shake * 0.35)
 
-  const topHalf = width * 0.24
-  const bottomHalf = width * 0.35
   const laneGradient = context.createLinearGradient(0, laneTop, 0, laneBottom)
   laneGradient.addColorStop(0, '#20274c')
   laneGradient.addColorStop(0.45, '#17213d')
   laneGradient.addColorStop(1, '#25244b')
 
   context.beginPath()
-  context.moveTo(centerX - topHalf - 12, laneTop)
-  context.lineTo(centerX + topHalf + 12, laneTop)
-  context.lineTo(centerX + bottomHalf + 14, laneBottom)
-  context.lineTo(centerX - bottomHalf - 14, laneBottom)
+  context.moveTo(centerX - topHalf * 1.4, laneTop)
+  context.lineTo(centerX + topHalf * 1.4, laneTop)
+  context.lineTo(centerX + bottomHalf * 1.4, laneBottom)
+  context.lineTo(centerX - bottomHalf * 1.4, laneBottom)
   context.closePath()
   context.fillStyle = '#101426'
   context.fill()
+
+  for (const side of [-1, 1]) {
+    context.beginPath()
+    context.moveTo(centerX + side * topHalf * 1.05, laneTop)
+    context.lineTo(centerX + side * bottomHalf * 1.05, laneBottom)
+    context.lineTo(centerX + side * bottomHalf * 1.35, laneBottom)
+    context.lineTo(centerX + side * topHalf * 1.35, laneTop)
+    context.closePath()
+    context.fillStyle = '#070916'
+    context.fill()
+  }
 
   context.beginPath()
   context.moveTo(centerX - topHalf, laneTop)
@@ -265,12 +281,31 @@ function drawLane(now = performance.now()) {
   context.strokeStyle = 'rgba(89, 231, 255, 0.48)'
   context.lineWidth = 1.5
   context.stroke()
+  if (bumpers.value) {
+    context.strokeStyle = '#ff70c8'
+    context.shadowColor = '#ff70c8'
+    context.shadowBlur = 12
+    context.lineWidth = 5
+    for (const side of [-1, 1]) {
+      context.beginPath()
+      context.moveTo(centerX + side * topHalf, laneTop)
+      context.lineTo(centerX + side * bottomHalf, laneBottom)
+      context.stroke()
+    }
+    context.shadowBlur = 0
+  }
 
   context.save()
+  context.beginPath()
+  context.moveTo(centerX - topHalf, laneTop)
+  context.lineTo(centerX + topHalf, laneTop)
+  context.lineTo(centerX + bottomHalf, laneBottom)
+  context.lineTo(centerX - bottomHalf, laneBottom)
+  context.closePath()
   context.clip()
   for (let line = -3; line <= 3; line += 1) {
-    const nearX = centerX + line * width * 0.065
-    const farX = centerX + line * width * 0.036
+    const nearX = centerX + line * bottomHalf * 0.28
+    const farX = centerX + line * topHalf * 0.28
     context.strokeStyle = line === 0 ? 'rgba(104, 217, 255, 0.12)' : 'rgba(104, 217, 255, 0.055)'
     context.lineWidth = 1
     context.beginPath()
@@ -280,7 +315,7 @@ function drawLane(now = performance.now()) {
   }
   for (let marker = 1; marker <= 6; marker += 1) {
     const y = laneTop + laneHeight * marker / 7
-    const halfWidth = laneWidthAt(y)
+    const halfWidth = laneWidthAt(y) / 2
     context.strokeStyle = 'rgba(176, 190, 255, 0.075)'
     context.beginPath()
     context.moveTo(centerX - halfWidth, y)
@@ -290,7 +325,7 @@ function drawLane(now = performance.now()) {
 
   const arrowY = laneTop + laneHeight * 0.58
   for (let arrow = -3; arrow <= 3; arrow += 1) {
-    const x = centerX + arrow * width * 0.034
+    const x = centerX + arrow * laneWidthAt(arrowY) * 0.125
     context.fillStyle = arrow === 0 ? 'rgba(91, 233, 255, 0.5)' : 'rgba(184, 197, 255, 0.24)'
     context.beginPath()
     context.moveTo(x, arrowY + 8)
@@ -306,11 +341,11 @@ function drawLane(now = performance.now()) {
     context.lineWidth = 1
     context.strokeStyle = 'rgba(87, 238, 255, 0.22)'
     context.beginPath()
-    for (let index = 0; index <= 36; index += 1) {
-      const progress = 0.15 + index / 36 * 0.78
-      const position = getBallPosition(aim.value, spin.value, power.value, progress)
+    for (let index = 0; index <= 10; index += 1) {
+      const progress = index / 10 * 0.2
       const y = laneY(progress)
-      const x = centerX + position.x * laneWidthAt(y)
+      const direction = Math.tan(angle.value * MAX_THROW_ANGLE * Math.PI / 180)
+      const x = centerX + (aim.value * 0.4 + direction * progress * 2) * laneWidthAt(y)
       if (index === 0) context.moveTo(x, y)
       else context.lineTo(x, y)
     }
@@ -335,28 +370,16 @@ function drawLane(now = performance.now()) {
   }
   context.globalAlpha = 1
 
-  for (const pin of pins.value) {
-    const position = PIN_LAYOUT[pin]
+  const snapshot = shot && phase.value !== 'ready'
+    ? shot.snapshots[Math.min(Math.floor(ballProgress.value * (shot.snapshots.length - 1)), shot.snapshots.length - 1)]
+    : null
+  const visiblePins = snapshot ? snapshot.pins : pins.value.map((id) => ({ ...PIN_LAYOUT[id], tilt: 0, direction: 1 }))
+  for (const position of visiblePins) {
     const progress = (position.y + 1) / 2
     const y = laneY(progress)
     const x = centerX + position.x * laneWidthAt(y)
-    const scale = 0.82 + (position.y - 0.55) * 0.55
-    drawPin(context, x, y, scale, 0, 1, 7.5 * scale)
-  }
-
-  for (const fallen of fallenPins.value) {
-    const elapsed = now - fallen.startAt
-    if (elapsed < 0 || elapsed > 1200) continue
-    const t = clamp(elapsed / 520, 0, 1)
-    const eased = 1 - (1 - t) * (1 - t)
-    const position = PIN_LAYOUT[fallen.id]
-    const progress = (position.y + 1) / 2
-    const y = laneY(progress) + Math.sin(t * Math.PI) * 5 + eased * 9
-    const baseX = centerX + position.x * laneWidthAt(laneY(progress))
-    const x = baseX + fallen.direction * (10 + fallen.energy * 17) * eased
-    const alpha = elapsed > 760 ? clamp(1 - (elapsed - 760) / 440, 0, 1) : 1
-    const scale = 0.82 + (position.y - 0.55) * 0.55
-    drawPin(context, x, y, scale, fallen.direction * Math.PI * 0.47 * eased, alpha, 7.5 * scale)
+    const scale = clamp(0.82 + (position.y - 0.55) * 0.55, 0.7, 1.2)
+    drawPin(context, x, y, scale, position.direction * position.tilt, 1, 10.125 * scale)
   }
 
   if (impactFlash.value && flashAge < 620) {
@@ -379,34 +402,72 @@ function drawLane(now = performance.now()) {
     context.globalAlpha = 1
   }
 
-  const ballT = phase.value === 'rolling' || phase.value === 'result' ? ballProgress.value : 0
-  const ballPosition = getBallPosition(aim.value, spin.value, power.value, ballT)
+  const ballPosition = snapshot ? snapshot.ball : { x: aim.value * 0.4, y: -1 }
+  const ballT = (ballPosition.y + 1) / 2
   const ballY = laneY(ballT)
   const ballX = centerX + ballPosition.x * laneWidthAt(ballY)
-  const ballRadius = clamp(laneWidthAt(ballY) * 0.035, 10, 16)
-  drawBall(context, ballX, ballY, ballRadius, getBallRotation(spin.value, ballT))
+  const ballRadius = clamp(laneWidthAt(ballY) * 0.035, 3.5, 16)
+  if (ballT <= 1) drawBall(context, ballX, ballY, ballRadius, ballProgress.value * Math.PI * (10 + spin.value * 3.5))
 
   context.restore()
 }
 
 function animate(now) {
+  const elapsed = lastAnimationTime ? Math.min((now - lastAnimationTime) / 1000, 0.1) : 0
+  lastAnimationTime = now
+  const gamepad = navigator.getGamepads ? [...navigator.getGamepads()].find((pad) => pad?.mapping === 'standard') : null
+  gamepadConnected.value = Boolean(gamepad)
+  if (gamepad) {
+    if (phase.value === 'ready') {
+      const positionDirection = Number(Boolean(gamepad.buttons[15]?.pressed)) - Number(Boolean(gamepad.buttons[14]?.pressed))
+      aim.value = clamp(aim.value + positionDirection * elapsed * 0.8, -1, 1)
+      if (gamepad.buttons[10]?.pressed) angle.value = 0
+      else if (Math.abs(gamepad.axes[0]) > 0.15) angle.value = clamp(gamepad.axes[0], -1, 1)
+      if (gamepad.buttons[11]?.pressed) spin.value = 0
+      else if (Math.abs(gamepad.axes[2]) > 0.15) spin.value = clamp(gamepad.axes[2], -1, 1)
+      if (Math.abs(gamepad.axes[1]) > 0.15) power.value = clamp(power.value - gamepad.axes[1] * elapsed * 0.5, 0.2, 1)
+    }
+    const pressed = Boolean(gamepad.buttons[0]?.pressed)
+    if (pressed && !previousGamepadButton) {
+      if (phase.value === 'ready') launch()
+      else if (phase.value === 'result' || phase.value === 'gameover') advance()
+    }
+    previousGamepadButton = pressed
+  } else {
+    previousGamepadButton = false
+  }
+
   if (phase.value === 'rolling') {
-    ballProgress.value = clamp((now - throwStartedAt) / 2200, 0, 1)
-    const position = getBallPosition(aim.value, spin.value, power.value, ballProgress.value)
-    trail.value.push({ x: position.x, progress: ballProgress.value, at: now })
+    ballProgress.value = clamp((now - throwStartedAt) / (SHOT_DURATION * 1000), 0, 1)
+    const frame = Math.min(Math.floor(ballProgress.value * (shot.snapshots.length - 1)), shot.snapshots.length - 1)
+    const position = shot.snapshots[frame].ball
+    const progress = (position.y + 1) / 2
+    if (progress <= 1) trail.value.push({ x: position.x, progress, at: now })
     trail.value = trail.value.filter((point) => now - point.at < 340)
+    if (!impactPlayed && shot.impactFrame !== null && frame >= shot.impactFrame) {
+      impactPlayed = true
+      playPinImpact(shot.knockedPins.length || 1)
+      impactFlash.value = { startedAt: now, progress: shot.impactY, x: shot.impactX }
+    }
     if (ballProgress.value >= 1) finishThrow()
   }
   drawLane(now)
-  fallenPins.value = fallenPins.value.filter((pin) => now - pin.startAt < 1200)
   animationFrame = requestAnimationFrame(animate)
 }
 
 function onKeydown(event) {
+  const angleShortcut = event.shiftKey && (event.code === 'ArrowLeft' || event.code === 'ArrowRight')
+  if ((event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) && !angleShortcut) return
   if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
     if (phase.value !== 'ready') return
     event.preventDefault()
-    aim.value = clamp(aim.value + (event.code === 'ArrowLeft' ? -0.04 : 0.04), -1, 1)
+    const change = event.code === 'ArrowLeft' ? -0.04 : 0.04
+    if (event.shiftKey) angle.value = clamp(angle.value + change, -1, 1)
+    else aim.value = clamp(aim.value + change, -1, 1)
+  } else if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
+    if (phase.value !== 'ready') return
+    event.preventDefault()
+    spin.value = clamp(spin.value + (event.code === 'ArrowUp' ? 0.04 : -0.04), -1, 1)
   } else if (event.code === 'Space') {
     event.preventDefault()
     launch()
@@ -428,6 +489,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   resizeObserver?.disconnect()
   cancelAnimationFrame(animationFrame)
+  stopRollSound()
 })
 </script>
 
@@ -494,10 +556,13 @@ onUnmounted(() => {
         </div>
 
         <div class="lane-footnote">
-          <span><b>←</b><b>→</b> AIM</span>
+          <span><b>←</b><b>→</b> POSITION</span>
+          <span><b>SHIFT + ← / →</b> ANGLE</span>
+          <span><b>↑</b><b>↓</b> SPIN</span>
           <span><b>SPACE</b> ROLL</span>
           <span><b>ENTER</b> CONTINUE</span>
         </div>
+        <p class="gamepad-hint">{{ gamepadConnected ? 'GAMEPAD CONNECTED' : 'STANDARD GAMEPAD' }} · D-PAD POSITION · LEFT STICK ANGLE / POWER · RIGHT STICK SPIN · CLICK STICK TO CENTER · A ROLL / CONTINUE</p>
       </div>
 
       <aside class="control-panel">
@@ -511,8 +576,12 @@ onUnmounted(() => {
 
         <div class="shot-controls" :class="{ disabled: phase !== 'ready' }">
           <label class="control">
-            <span class="control-title">AIM <b>{{ aim < -0.02 ? 'LEFT' : aim > 0.02 ? 'RIGHT' : 'CENTER' }}</b></span>
-            <input v-model.number="aim" type="range" min="-1" max="1" step="0.01" :disabled="phase !== 'ready'" aria-label="Aim" />
+            <span class="control-title">POSITION <b>{{ aim < -0.02 ? 'LEFT' : aim > 0.02 ? 'RIGHT' : 'CENTER' }}</b></span>
+            <input v-model.number="aim" type="range" min="-1" max="1" step="0.01" :disabled="phase !== 'ready'" aria-label="Position" />
+          </label>
+          <label class="control">
+            <span class="control-title">ANGLE <b>{{ Math.round(angle * MAX_THROW_ANGLE) }}°</b></span>
+            <input v-model.number="angle" type="range" min="-1" max="1" step="0.01" :disabled="phase !== 'ready'" aria-label="Throw angle" />
           </label>
           <label class="control">
             <span class="control-title">POWER <b>{{ Math.round(power * 100) }}%</b></span>
@@ -521,6 +590,14 @@ onUnmounted(() => {
           <label class="control">
             <span class="control-title">SPIN <b>{{ spin < -0.02 ? 'LEFT' : spin > 0.02 ? 'RIGHT' : 'NONE' }}</b></span>
             <input v-model.number="spin" type="range" min="-1" max="1" step="0.01" :disabled="phase !== 'ready'" aria-label="Spin" />
+          </label>
+          <label class="control">
+            <span class="control-title">BALL WEIGHT <b>{{ weight }} LB</b></span>
+            <input v-model.number="weight" type="range" min="6" max="16" step="1" :disabled="phase !== 'ready'" aria-label="Ball weight in pounds" />
+          </label>
+          <label class="bumper-control">
+            <span>BUMPERS {{ bumpers ? 'ON' : 'OFF' }}</span>
+            <input v-model="bumpers" type="checkbox" :disabled="phase !== 'ready'" />
           </label>
         </div>
 

@@ -1,70 +1,87 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getBallPosition, getBallRotation, simulateThrow } from './bowling.js'
+import { simulateThrow } from './bowling.js'
+
+const rack = Array.from({ length: 10 }, (_, index) => index)
 
 function bowl(overrides = {}) {
   return simulateThrow({
-    standingPins: Array.from({ length: 10 }, (_, index) => index),
+    standingPins: rack,
     aim: 0,
-    power: 0.72,
+    power: 1,
     spin: 0,
+    weight: 12,
+    bumpers: false,
     ...overrides,
   })
 }
 
-test('a centered high-power shot can clear the full rack', () => {
-  const result = bowl({ power: 1 })
+test('a centered shot hits the head pin and produces physical pinfall', () => {
+  const result = bowl()
+  assert.equal(result.firstPinHit, 0)
+  assert.ok(result.knockedPins.length > 1)
+  assert.equal(result.remainingPins.length + result.knockedPins.length, 10)
+  assert.ok(result.snapshots.some((frame) => frame.pins.some((pin) => pin.tilt > Math.PI / 4)))
+})
 
+test('a selectable high-power shot can still produce a strike', () => {
+  const result = bowl({ spin: 1 })
   assert.equal(result.knockedPins.length, 10)
   assert.deepEqual(result.remainingPins, [])
-  assert.equal(result.firstPinHit, 0)
 })
 
-test('a shot outside the pin deck misses and preserves the rack', () => {
-  const result = bowl({ aim: 1, spin: 0 })
-
+test('a miss leaves the standing pins on their spots', () => {
+  const result = bowl({ aim: 1 })
   assert.deepEqual(result.knockedPins, [])
+  assert.deepEqual(result.remainingPins, rack)
   assert.equal(result.firstPinHit, null)
   assert.equal(result.gutter, false)
-  assert.deepEqual(result.remainingPins, Array.from({ length: 10 }, (_, index) => index))
 })
 
-test('a shot that leaves the lane is identified as a gutter ball', () => {
+test('a gutter ball drops below the lane and cannot hit the pins', () => {
   const result = bowl({ aim: 1, spin: 1 })
-
-  assert.deepEqual(result.knockedPins, [])
   assert.equal(result.gutter, true)
+  assert.deepEqual(result.knockedPins, [])
+  assert.ok(result.snapshots.some((frame) => frame.ball.height < 0))
 })
 
-test('the same shot and rack produce identical collisions and trajectory', () => {
-  const first = bowl()
-  const second = bowl()
-
-  assert.deepEqual(first, second)
-  assert.equal(first.trajectory.length, 101)
+test('bumpers keep the same shot on the lane', () => {
+  const result = bowl({ aim: 1, spin: 1, bumpers: true })
+  assert.equal(result.gutter, false)
+  assert.ok(result.snapshots.every((frame) => frame.ball.x < 0.5))
+  assert.ok(result.snapshots.some((frame, index) => index > 0 && frame.ball.x < result.snapshots[index - 1].ball.x))
 })
 
-test('spin creates a late hook in the direction of rotation', () => {
-  const early = getBallPosition(0, 1, 0.7, 0.2)
-  const straight = getBallPosition(0, 0, 0.7, 0.95)
-  const rightSpin = getBallPosition(0, 1, 0.7, 0.95)
-  const leftSpin = getBallPosition(0, -1, 0.7, 0.95)
-
-  assert.ok(Math.abs(early.x) < 0.001)
-  assert.equal(straight.x, 0)
-  assert.ok(rightSpin.x > 0)
-  assert.ok(leftSpin.x < 0)
+test('release position and angle can send a spinning ball across to the back pins', () => {
+  const result = bowl({ aim: 0.7, angle: -0.25, spin: -1 })
+  assert.equal(result.snapshots[0].ball.x, 0.7 * 0.4)
+  assert.equal(result.firstPinHit, 9)
 })
 
-test('lower speed lets the same spin hook farther', () => {
-  const slow = getBallPosition(0, 1, 0.25, 1)
-  const fast = getBallPosition(0, 1, 0.95, 1)
-
-  assert.ok(slow.x > fast.x)
+test('an angled shot can bank off a bumper into a pin', () => {
+  const result = bowl({ aim: 1, angle: 0.75, spin: -1, bumpers: true })
+  const beforeImpact = result.snapshots.slice(0, result.impactFrame).map((frame) => frame.ball.x)
+  assert.equal(result.firstPinHit, 9)
+  assert.ok(Math.max(...beforeImpact) > 0.45)
+  assert.ok(beforeImpact.at(-1) < 0.25)
 })
 
-test('ball rotation advances during a throw and responds to spin', () => {
-  assert.equal(getBallRotation(0, 0), 0)
-  assert.ok(getBallRotation(1, 1) > getBallRotation(0, 1))
-  assert.ok(getBallRotation(-1, 1) < getBallRotation(0, 1))
+test('spin curves the ball in the chosen direction before pin contact', () => {
+  const right = bowl({ spin: 1 }).snapshots[30].ball.x
+  const left = bowl({ spin: -1 }).snapshots[30].ball.x
+  assert.ok(right > 0)
+  assert.ok(left < 0)
+})
+
+test('ball weight changes collisions and shots are deterministic', () => {
+  const light = bowl({ weight: 6 })
+  const heavy = bowl({ weight: 16 })
+  assert.notDeepEqual(light.knockedPins, heavy.knockedPins)
+  assert.deepEqual(light, bowl({ weight: 6 }))
+})
+
+test('only standing pins participate in the next roll', () => {
+  const result = bowl({ standingPins: [7, 9] })
+  assert.deepEqual(result.snapshots[0].pins.map((pin) => pin.id), [7, 9])
+  assert.ok(result.knockedPins.every((id) => [7, 9].includes(id)))
 })
