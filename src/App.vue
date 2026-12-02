@@ -260,11 +260,14 @@ function drawLane(now = performance.now()) {
   const gridRows = 7
   const headDepth = (PIN_LAYOUT[0].y + 1) / 2
   const headFoot = PIN_RADIUS * pinScale(PIN_LAYOUT[0].y) * 1.34
-  const depthCurve = (1 - 1 / gridRows + headFoot / laneHeight - headDepth) / (headDepth * (1 - headDepth))
+  const releaseDepth = 1 / gridRows
+  const headProjectedDepth = 1 - 1 / gridRows + headFoot / laneHeight
+  const depthCurve = (headProjectedDepth - releaseDepth - (1 - releaseDepth) * headDepth) / (headDepth * (1 - headDepth))
   const laneY = (progress) => {
     const depth = clamp(progress, 0, 1)
-    // Align the head pin's base to the far grid line while keeping lane ends fixed.
-    return laneTop + (1 - progress - depthCurve * depth * (1 - depth)) * laneHeight
+    // Align the release and head pin to their grid lines with a shared projection.
+    const projectedDepth = releaseDepth + (1 - releaseDepth) * progress + depthCurve * depth * (1 - depth)
+    return laneTop + (1 - projectedDepth) * laneHeight
   }
   const topHalf = Math.max(width * 0.09, 50)
   const bottomHalf = width * 0.44
