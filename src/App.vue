@@ -22,6 +22,7 @@ const trail = ref([])
 const impactFlash = ref(null)
 const gamepadConnected = ref(false)
 const BURST_DURATION = 0.75
+const PIN_RADIUS = 10.125
 
 let animationFrame = 0
 let throwStartedAt = 0
@@ -44,6 +45,10 @@ const totalScore = computed(() => {
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value))
+}
+
+function pinScale(y) {
+  return clamp(0.82 + (y - 0.55) * 0.55, 0.7, 1.2)
 }
 
 function getRollLabel(frameIndex, previousRolls, pinsDown, gutter) {
@@ -252,7 +257,15 @@ function drawLane(now = performance.now()) {
   const laneTop = height * 0.2
   const laneBottom = height * 0.96
   const laneHeight = laneBottom - laneTop
-  const laneY = (progress) => laneTop + (1 - progress) * laneHeight
+  const gridRows = 7
+  const headDepth = (PIN_LAYOUT[0].y + 1) / 2
+  const headFoot = PIN_RADIUS * pinScale(PIN_LAYOUT[0].y) * 1.34
+  const depthCurve = (1 - 1 / gridRows + headFoot / laneHeight - headDepth) / (headDepth * (1 - headDepth))
+  const laneY = (progress) => {
+    const depth = clamp(progress, 0, 1)
+    // Align the head pin's base to the far grid line while keeping lane ends fixed.
+    return laneTop + (1 - progress - depthCurve * depth * (1 - depth)) * laneHeight
+  }
   const topHalf = Math.max(width * 0.09, 50)
   const bottomHalf = width * 0.44
   const topGutter = topHalf * 0.4
@@ -353,8 +366,8 @@ function drawLane(now = performance.now()) {
     context.lineTo(nearX, laneBottom)
     context.stroke()
   }
-  for (let marker = 1; marker <= 6; marker += 1) {
-    const y = laneTop + laneHeight * marker / 7
+  for (let marker = 1; marker < gridRows; marker += 1) {
+    const y = laneTop + laneHeight * marker / gridRows
     const halfWidth = laneWidthAt(y) / 2
     context.strokeStyle = 'rgba(176, 190, 255, 0.075)'
     context.beginPath()
@@ -421,12 +434,12 @@ function drawLane(now = performance.now()) {
     const progress = (position.y + 1) / 2
     const y = laneY(progress)
     const x = projectX(position.x, y)
-    const scale = clamp(0.82 + (position.y - 0.55) * 0.55, 0.7, 1.2)
+    const scale = pinScale(position.y)
     const impact = !reducedMotion && phase.value === 'rolling' ? shot.pinImpacts.find((hit) => hit.id === position.id) : null
     const age = impact ? shotElapsed - impact.frame * SHOT_DURATION / (shot.snapshots.length - 1) : -1
     if (age < 0.12) {
       const alpha = age < 0 ? 1 : 1 - age / 0.12
-      drawPin(context, x, y, scale, position.direction * position.tilt, alpha, 10.125 * scale)
+      drawPin(context, x, y, scale, position.direction * position.tilt, alpha, PIN_RADIUS * scale)
     }
   }
 
@@ -437,7 +450,7 @@ function drawLane(now = performance.now()) {
       const position = shot.snapshots[impact.frame].pins.find((pin) => pin.id === impact.id)
       const y = laneY((position.y + 1) / 2)
       const x = projectX(position.x, y)
-      const scale = clamp(0.82 + (position.y - 0.55) * 0.55, 0.7, 1.2)
+      const scale = pinScale(position.y)
       drawPinBurst(context, x, y, scale, impact.id, age / BURST_DURATION)
     }
   }
