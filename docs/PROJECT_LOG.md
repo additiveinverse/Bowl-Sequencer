@@ -1,5 +1,49 @@
 # Project Log
 
+## 2026-12-01 — Pin data pickup
+
+### Challenges
+- Fallen pins can travel beyond the top of the projected deck before the simulation ends, leaving no visible place for a pickup effect.
+
+### What We Learned
+- A separate clearing phase lets the physical roll finish before removing knocked pins, without changing scoring or the remaining rack.
+
+### Changed Assumptions
+- Results follow a short pickup animation when pins fall; misses and reduced-motion mode proceed straight to the result.
+
+### Decisions
+- Added headroom above the deck and a vertical glitch-out effect for knocked pins only: offset slices and light streaks rise out of frame.
+- Anchored offscreen pickup effects at the deck edge so they remain visible; standing pins stay in place until the next roll.
+
+### Open Questions
+- Is the glitch duration and brightness satisfying during repeated play?
+
+### Next Experiment
+- Watch strikes, partial racks, and gutter balls on desktop and mobile, and tune the pickup effect if needed.
+
+## 2026-12-01 — Stronger lane perspective
+
+### Challenges
+- A nearly full-width release end leaves little room for gutters without clipping gutter balls.
+- A transparent lane frame also requires clearing the canvas without repainting a rectangular background.
+
+### What We Learned
+- The lane and the gutters can use different horizontal projection scales while preserving the simulated lane edge and shot outcomes.
+
+### Changed Assumptions
+- The lane should have a much stronger taper, while retaining the existing far-end width.
+
+### Decisions
+- Widened the release end to 88% of the canvas and compressed the gutter projection to fit alongside it.
+- Kept the physics world unchanged and projected the ball, trail, pins, and impact consistently.
+- Removed the surrounding frame and canvas background so the glowing lane appears over the page background.
+
+### Open Questions
+- Does the stronger perspective make gutter balls and bank shots clear enough during play?
+
+### Next Experiment
+- Play gutter and bumper shots at both edges on desktop and mobile.
+
 ## 2026-12-01 — Physical lane and controller spin
 
 ### Challenges
