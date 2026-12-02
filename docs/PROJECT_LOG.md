@@ -17,6 +17,7 @@
 
 ### Decisions
 - Added lowered gutters, optional bouncy bumpers, 6–16 lb ball weights, larger bowling-pin silhouettes, and a transparent, strongly tapered lane with headroom.
+- Kept the controls in place, added separation above the help, and preserved the lane's underglow. Clearing the entire canvas backing buffer prevents a stale teal line at fractional display scales.
 - Mapped position to the gamepad D-pad, angle and power to the left stick, spin to the right stick, and roll/continue to the south face button. Keyboard Shift + left/right adjusts angle.
 - Burst pins that ultimately count as down at their first ball or pin contact; physics continues after the visual burst. Reduced-motion mode retains physical pin animation without confetti.
 

@@ -267,8 +267,9 @@ function drawLane(now = performance.now()) {
     return centerX + Math.sign(x) * (halfWidth + clamp((distance - 0.5) / 0.2, 0, 1) * gutterWidth)
   }
 
+  context.setTransform(1, 0, 0, 1, 0, 0)
+  context.clearRect(0, 0, element.width, element.height)
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
-  context.clearRect(0, 0, width, height)
 
   const flashAge = impactFlash.value ? now - impactFlash.value.startedAt : Infinity
   const shake = flashAge < 220 ? Math.sin(flashAge * 0.12) * (1 - flashAge / 220) * 4 : 0
@@ -311,6 +312,11 @@ function drawLane(now = performance.now()) {
   context.fillStyle = laneGradient
   context.fill()
   context.shadowBlur = 0
+  context.beginPath()
+  context.moveTo(centerX - bottomHalf, laneBottom)
+  context.lineTo(centerX - topHalf, laneTop)
+  context.lineTo(centerX + topHalf, laneTop)
+  context.lineTo(centerX + bottomHalf, laneBottom)
   context.strokeStyle = 'rgba(89, 231, 255, 0.48)'
   context.lineWidth = 1.5
   context.stroke()

@@ -61,7 +61,7 @@ h1 span { color: #60eaff; }
 .lane-caption-top { top: 14px; }
 .lane-caption-bottom { bottom: 14px; }
 .lane-banner { position: absolute; top: 43%; left: 50%; transform: translate(-50%, -50%); color: #f5fcff; font-size: clamp(30px, 5vw, 62px); font-weight: 900; font-style: italic; letter-spacing: .06em; text-shadow: 0 0 12px #5aeaff, 0 0 38px rgba(66, 229, 255, .75); animation: pop-in 420ms cubic-bezier(.15, .85, .3, 1.25) both; pointer-events: none; }
-.lane-footnote { display: flex; flex-wrap: wrap; gap: 8px 23px; padding: 13px 2px 0; color: #7d88a6; font-size: 8px; letter-spacing: .07em; }
+.lane-footnote { display: flex; flex-wrap: wrap; gap: 8px 23px; padding: 33px 2px 0; color: #7d88a6; font-size: 8px; letter-spacing: .07em; }
 .lane-footnote b { display: inline-block; margin-right: 4px; padding: 3px 4px; border: 1px solid #303853; color: #c1cbea; font: inherit; }
 .gamepad-hint { margin: 8px 2px 0; color: #7d88a6; font: 8px ui-monospace, Consolas, monospace; letter-spacing: .04em; }
 
