@@ -22,6 +22,9 @@ test('a centered shot hits the head pin and produces physical pinfall', () => {
   assert.ok(result.knockedPins.length > 1)
   assert.equal(result.remainingPins.length + result.knockedPins.length, 10)
   assert.ok(result.snapshots.some((frame) => frame.pins.some((pin) => pin.tilt > Math.PI / 4)))
+  assert.deepEqual(result.pinImpacts.map((impact) => impact.id), result.knockedPins)
+  assert.equal(result.pinImpacts.find((impact) => impact.id === result.firstPinHit).frame, result.impactFrame)
+  assert.ok(result.pinImpacts.every((impact) => impact.frame > 0 && impact.frame < result.snapshots.length))
 })
 
 test('a selectable high-power shot can still produce a strike', () => {
@@ -33,6 +36,7 @@ test('a selectable high-power shot can still produce a strike', () => {
 test('a miss leaves the standing pins on their spots', () => {
   const result = bowl({ aim: 1 })
   assert.deepEqual(result.knockedPins, [])
+  assert.deepEqual(result.pinImpacts, [])
   assert.deepEqual(result.remainingPins, rack)
   assert.equal(result.firstPinHit, null)
   assert.equal(result.gutter, false)

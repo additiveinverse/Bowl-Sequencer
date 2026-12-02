@@ -63,6 +63,14 @@ export function simulateThrow({ standingPins, aim, angle = 0, power, spin, weigh
   })
 
   const snapshots = []
+  const pinImpactFrames = new Map()
+  for (const { id, body } of pinBodies) {
+    body.addEventListener('collide', (event) => {
+      if ((event.body === ball || pinBodies.some((pin) => pin.body === event.body)) && !pinImpactFrames.has(id)) {
+        pinImpactFrames.set(id, snapshots.length)
+      }
+    })
+  }
   let gutter = false
   let firstPinHit = null
   let impactX = 0
@@ -106,9 +114,17 @@ export function simulateThrow({ standingPins, aim, angle = 0, power, spin, weigh
     const spot = PIN_LAYOUT[pin.id]
     return pin.tilt > Math.PI / 4 || Math.hypot(pin.x - spot.x, pin.y - spot.y) > 0.035
   }).map((pin) => pin.id)
+  const pinImpacts = knockedPins.map((id) => {
+    const frame = pinImpactFrames.get(id)
+    if (frame === undefined || frame >= snapshots.length) {
+      throw new Error(`Missing impact for knocked pin ${id}`)
+    }
+    return { id, frame }
+  })
   return {
     snapshots,
     knockedPins,
+    pinImpacts,
     remainingPins: standingPins.filter((id) => !knockedPins.includes(id)),
     firstPinHit,
     impactX,

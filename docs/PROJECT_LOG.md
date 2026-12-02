@@ -1,5 +1,27 @@
 # Project Log
 
+## 2026-12-01 — Impact pixel bursts
+
+### Challenges
+- A burst must line up with each physical collision, including pin-to-pin hits, rather than the end-of-roll scoring event.
+
+### What We Learned
+- The simulation can record collision frames while preserving the original rigid-body outcome and scoring.
+
+### Changed Assumptions
+- Replaced the post-settle glitch with confetti at impact for pins that ultimately count as down.
+
+### Decisions
+- Record the first ball or pin contact for each knocked pin, then render a short deterministic glowing-pixel burst at that location.
+- Keep the physics running after a pin visually bursts; reduced-motion mode retains the physical pin animation without confetti.
+- Allow a late burst to finish before displaying the result.
+
+### Open Questions
+- Does the impact burst feel satisfying without obscuring remaining pins?
+
+### Next Experiment
+- Play strikes, spares, and glancing shots and adjust particle density or duration if the rack becomes hard to read.
+
 ## 2026-12-01 — Pin data pickup
 
 ### Challenges

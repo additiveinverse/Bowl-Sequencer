@@ -30,6 +30,7 @@ Run `npm install` and `npm run dev`, then open the local URL printed by Vite.
 - A standard browser gamepad uses the D-pad left/right for position, the left stick for angle and power, the right stick left/right for spin, and the south face button (A on Xbox) to roll or continue. Move the sticks to set a value; releasing them keeps that setting. Click a stick to center its angle or spin.
 
 Ball and pin motion use a gravity-driven 3D rigid-body simulation projected onto the 2D lane. Spin-induced hook is an arcade approximation, not motion sensing or an exact Wii Remote simulation. A pin counts as down if it tips over or moves off its spot; remaining pins are respotted for the next roll.
+Pins that count as down burst into glowing pixels at impact; reduced-motion mode keeps the physical pin animation instead.
 
 Current focus:
 

@@ -21,10 +21,12 @@ const lastRoll = ref(null)
 const trail = ref([])
 const impactFlash = ref(null)
 const gamepadConnected = ref(false)
+const BURST_DURATION = 0.75
 
 let animationFrame = 0
 let throwStartedAt = 0
-let clearingStartedAt = 0
+let shotEndTime = SHOT_DURATION
+let reducedMotion = false
 let resizeObserver
 let shot = null
 let impactPlayed = false
@@ -32,7 +34,6 @@ let previousGamepadButton = false
 let lastAnimationTime = 0
 
 const scorecard = computed(() => getScorecard(frames.value))
-const inPlay = computed(() => phase.value === 'rolling' || phase.value === 'clearing')
 const currentFrameState = computed(() => frames.value[currentFrame.value])
 const throwNumber = computed(() => currentFrameState.value.rolls.length + 1)
 const totalScore = computed(() => {
@@ -71,6 +72,9 @@ function launch() {
     weight: weight.value,
     bumpers: bumpers.value,
   })
+  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const lastImpact = Math.max(0, ...shot.pinImpacts.map(({ frame }) => frame))
+  shotEndTime = Math.max(SHOT_DURATION, lastImpact * SHOT_DURATION / (shot.snapshots.length - 1) + (reducedMotion ? 0 : BURST_DURATION))
   phase.value = 'rolling'
   ballProgress.value = 0
   trail.value = []
@@ -211,34 +215,22 @@ function drawBall(context, x, y, radius, rotation) {
   context.restore()
 }
 
-function drawPinZap(context, x, y, scale, rotation, progress) {
-  const radius = 10.125 * scale
-  const eased = progress * progress * (3 - 2 * progress)
-  const pinY = y - eased * (y + radius * 2)
+function drawPinBurst(context, x, y, scale, id, progress) {
+  const colors = ['#ffffff', '#71f4ff', '#ff64ce', '#8e8cff']
   context.save()
-  context.globalAlpha = Math.sin(progress * Math.PI) * 0.55
-  context.shadowColor = '#69f5ff'
-  context.shadowBlur = 12
-  context.strokeStyle = '#6df7ff'
-  context.lineWidth = 1
-  for (let streak = -1; streak <= 1; streak += 1) {
-    context.beginPath()
-    context.moveTo(x + streak * 4 * scale, Math.max(0, pinY - 20 * scale))
-    context.lineTo(x + streak * 4 * scale, y)
-    context.stroke()
+  context.globalAlpha = 1 - progress
+  context.shadowBlur = 9
+  for (let pixel = 0; pixel < 18; pixel += 1) {
+    const angle = pixel * 2.399 + id * 1.7
+    const distance = (20 + (pixel % 5) * 8) * scale * progress
+    const size = (2 + pixel % 3) * scale * (1 - progress * 0.5)
+    const pixelX = x + Math.cos(angle) * distance
+    const pixelY = y + Math.sin(angle) * distance + progress * progress * 18 * scale
+    context.fillStyle = colors[pixel % colors.length]
+    context.shadowColor = context.fillStyle
+    context.fillRect(pixelX - size / 2, pixelY - size / 2, size, size)
   }
   context.restore()
-
-  const sliceHeight = radius * 0.6
-  for (let slice = 0; slice < 6; slice += 1) {
-    const offset = Math.sin(Math.floor(progress * 24) * 2.4 + slice * 3) * 3 * scale
-    context.save()
-    context.beginPath()
-    context.rect(x - radius * 2, pinY - radius * 1.8 + slice * sliceHeight, radius * 4, sliceHeight + 0.5)
-    context.clip()
-    drawPin(context, x + offset, pinY, scale, rotation, 1 - progress * 0.35, radius)
-    context.restore()
-  }
 }
 
 function drawLane(now = performance.now()) {
@@ -415,18 +407,31 @@ function drawLane(now = performance.now()) {
     ? shot.snapshots[Math.min(Math.floor(ballProgress.value * (shot.snapshots.length - 1)), shot.snapshots.length - 1)]
     : null
   const visiblePins = snapshot ? snapshot.pins : pins.value.map((id) => ({ ...PIN_LAYOUT[id], tilt: 0, direction: 1 }))
+  const shotElapsed = (now - throwStartedAt) / 1000
   for (const position of visiblePins) {
     const knocked = shot?.knockedPins.includes(position.id)
     if (knocked && (phase.value === 'result' || phase.value === 'gameover')) continue
     const progress = (position.y + 1) / 2
-    const projectedY = laneY(progress)
-    const y = knocked && phase.value === 'clearing' ? Math.max(laneTop + 18, projectedY) : projectedY
+    const y = laneY(progress)
     const x = projectX(position.x, y)
     const scale = clamp(0.82 + (position.y - 0.55) * 0.55, 0.7, 1.2)
-    if (knocked && phase.value === 'clearing') {
-      drawPinZap(context, x, y, scale, position.direction * position.tilt, clamp((now - clearingStartedAt) / 800, 0, 1))
-    } else {
-      drawPin(context, x, y, scale, position.direction * position.tilt, 1, 10.125 * scale)
+    const impact = !reducedMotion && phase.value === 'rolling' ? shot.pinImpacts.find((hit) => hit.id === position.id) : null
+    const age = impact ? shotElapsed - impact.frame * SHOT_DURATION / (shot.snapshots.length - 1) : -1
+    if (age < 0.12) {
+      const alpha = age < 0 ? 1 : 1 - age / 0.12
+      drawPin(context, x, y, scale, position.direction * position.tilt, alpha, 10.125 * scale)
+    }
+  }
+
+  if (shot && phase.value === 'rolling' && !reducedMotion) {
+    for (const impact of shot.pinImpacts) {
+      const age = shotElapsed - impact.frame * SHOT_DURATION / (shot.snapshots.length - 1)
+      if (age < 0 || age >= BURST_DURATION) continue
+      const position = shot.snapshots[impact.frame].pins.find((pin) => pin.id === impact.id)
+      const y = laneY((position.y + 1) / 2)
+      const x = projectX(position.x, y)
+      const scale = clamp(0.82 + (position.y - 0.55) * 0.55, 0.7, 1.2)
+      drawPinBurst(context, x, y, scale, impact.id, age / BURST_DURATION)
     }
   }
 
@@ -486,28 +491,19 @@ function animate(now) {
   }
 
   if (phase.value === 'rolling') {
-    ballProgress.value = clamp((now - throwStartedAt) / (SHOT_DURATION * 1000), 0, 1)
+    const shotElapsed = (now - throwStartedAt) / 1000
+    ballProgress.value = clamp(shotElapsed / SHOT_DURATION, 0, 1)
     const frame = Math.min(Math.floor(ballProgress.value * (shot.snapshots.length - 1)), shot.snapshots.length - 1)
     const position = shot.snapshots[frame].ball
     const progress = (position.y + 1) / 2
-    if (progress <= 1) trail.value.push({ x: position.x, progress, at: now })
+    if (progress <= 1 && shotElapsed < SHOT_DURATION) trail.value.push({ x: position.x, progress, at: now })
     trail.value = trail.value.filter((point) => now - point.at < 340)
     if (!impactPlayed && shot.impactFrame !== null && frame >= shot.impactFrame) {
       impactPlayed = true
       playPinImpact(shot.knockedPins.length || 1)
       impactFlash.value = { startedAt: now, progress: shot.impactY, x: shot.impactX }
     }
-    if (ballProgress.value >= 1) {
-      stopRollSound()
-      if (shot.knockedPins.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        clearingStartedAt = now
-        phase.value = 'clearing'
-      } else {
-        finishThrow()
-      }
-    }
-  } else if (phase.value === 'clearing' && now - clearingStartedAt >= 800) {
-    finishThrow()
+    if (shotElapsed >= shotEndTime) finishThrow()
   }
   drawLane(now)
   animationFrame = requestAnimationFrame(animate)
@@ -599,15 +595,15 @@ onUnmounted(() => {
             <p class="eyebrow">FRAME {{ String(Math.min(currentFrame + 1, 10)).padStart(2, '0') }} <span>·</span> BALL {{ phase === 'result' ? lastRoll.throw : throwNumber }}</p>
             <h1>Make it <span>count.</span></h1>
           </div>
-          <div class="game-status" :class="{ rolling: inPlay }">
-            <i></i>{{ phase === 'clearing' ? 'CLEARING PINS' : phase === 'rolling' ? 'BALL IN PLAY' : phase === 'gameover' ? 'GAME COMPLETE' : 'LANE READY' }}
+          <div class="game-status" :class="{ rolling: phase === 'rolling' }">
+            <i></i>{{ phase === 'rolling' ? 'BALL IN PLAY' : phase === 'gameover' ? 'GAME COMPLETE' : 'LANE READY' }}
           </div>
         </div>
 
         <div class="lane-frame">
           <canvas ref="canvas" class="lane-canvas" aria-label="Neon bowling lane with ball and pins"></canvas>
           <div class="lane-caption lane-caption-top"><span>PIN DECK</span><b>10</b></div>
-          <div class="lane-caption lane-caption-bottom"><span>RELEASE</span><b>{{ phase === 'clearing' ? 'CLEARING' : phase === 'rolling' ? 'ROLLING' : 'READY' }}</b></div>
+          <div class="lane-caption lane-caption-bottom"><span>RELEASE</span><b>{{ phase === 'rolling' ? 'ROLLING' : 'READY' }}</b></div>
           <div v-if="phase === 'result' && ['STRIKE!', 'SPARE!', 'DOUBLE!'].includes(lastRoll.label)" class="lane-banner">
             {{ lastRoll.label }}
           </div>
@@ -667,8 +663,8 @@ onUnmounted(() => {
         <button v-if="phase === 'ready'" class="roll-button" @click="launch">
           <span>ROLL BALL</span><b>↗</b>
         </button>
-        <button v-else-if="inPlay" class="roll-button" disabled>
-          <span>{{ phase === 'clearing' ? 'CLEARING PINS…' : 'ROLLING…' }}</span><b>◌</b>
+        <button v-else-if="phase === 'rolling'" class="roll-button" disabled>
+          <span>ROLLING…</span><b>◌</b>
         </button>
         <button v-else-if="phase === 'result'" class="roll-button" @click="advance">
           <span>{{ lastRoll.transition.gameOver ? 'FINAL SCORE' : lastRoll.transition.frameComplete ? 'NEXT FRAME' : lastRoll.transition.newRack ? 'BONUS BALL' : 'SECOND BALL' }}</span><b>↗</b>
@@ -676,7 +672,7 @@ onUnmounted(() => {
         <button v-else class="roll-button" @click="restartGame">
           <span>PLAY AGAIN</span><b>↻</b>
         </button>
-        <p class="control-hint">{{ phase === 'ready' ? 'AIM. COMMIT. LET IT FLY.' : inPlay ? 'WATCH THE LINE.' : phase === 'gameover' ? 'PERFECT GAME? RUN IT BACK.' : lastRoll.transition.frameComplete ? 'NEXT FRAME AWAITS.' : lastRoll.transition.newRack ? 'BONUS BALL READY.' : 'PICK UP WHAT’S LEFT.' }}</p>
+        <p class="control-hint">{{ phase === 'ready' ? 'AIM. COMMIT. LET IT FLY.' : phase === 'rolling' ? 'WATCH THE LINE.' : phase === 'gameover' ? 'PERFECT GAME? RUN IT BACK.' : lastRoll.transition.frameComplete ? 'NEXT FRAME AWAITS.' : lastRoll.transition.newRack ? 'BONUS BALL READY.' : 'PICK UP WHAT’S LEFT.' }}</p>
       </aside>
     </section>
 
