@@ -1,101 +1,31 @@
 # Project Log
 
-## 2026-12-01 — Impact pixel bursts
+## 2026-12-01 — Physical bowling and arcade feel
 
 ### Challenges
-- A burst must line up with each physical collision, including pin-to-pin hits, rather than the end-of-roll scoring event.
+- The old analytic trajectory and gutter flag did not model physical pinfall or prevent gutter balls from reaching the deck.
+- A strongly tapered, floating lane needs readable pins and visible gutters without changing the underlying shot geometry.
 
 ### What We Learned
-- The simulation can record collision frames while preserving the original rigid-body outcome and scoring.
+- Precomputing a gravity-driven rigid-body simulation keeps the canvas animation, collision timing, and scoring deterministic. A pin counts as down when it tips or moves off its spot; survivors are respotted.
+- Browser gamepads provide sticks and buttons, not portable Wii Remote tilt. Separate release position, angle, and spin enable cross-lane and bumper bank shots.
+- Lane and gutter projection can use different scales while retaining the same simulated edges and outcomes.
 
 ### Changed Assumptions
-- Replaced the post-settle glitch with confetti at impact for pins that ultimately count as down.
+- Ball and pin collisions use 3D physics, but spin hook remains an arcade approximation and the displayed lane is not regulation scale.
+- Ball weight is adjustable before every roll. After trying post-settle pickup and glitch effects, the preferred feedback is pixel confetti at impact.
 
 ### Decisions
-- Record the first ball or pin contact for each knocked pin, then render a short deterministic glowing-pixel burst at that location.
-- Keep the physics running after a pin visually bursts; reduced-motion mode retains the physical pin animation without confetti.
-- Allow a late burst to finish before displaying the result.
+- Added lowered gutters, optional bouncy bumpers, 6–16 lb ball weights, larger bowling-pin silhouettes, and a transparent, strongly tapered lane with headroom.
+- Mapped position to the gamepad D-pad, angle and power to the left stick, spin to the right stick, and roll/continue to the south face button. Keyboard Shift + left/right adjusts angle.
+- Burst pins that ultimately count as down at their first ball or pin contact; physics continues after the visual burst. Reduced-motion mode retains physical pin animation without confetti.
 
 ### Open Questions
-- Does the impact burst feel satisfying without obscuring remaining pins?
+- Are pin carry, spin, weight, bank shots, gutters, and the impact effect satisfying and readable in full games?
+- How do controller feel and precomputed-throw performance hold up on a Raspberry Pi?
 
 ### Next Experiment
-- Play strikes, spares, and glancing shots and adjust particle density or duration if the rack becomes hard to read.
-
-## 2026-12-01 — Pin data pickup
-
-### Challenges
-- Fallen pins can travel beyond the top of the projected deck before the simulation ends, leaving no visible place for a pickup effect.
-
-### What We Learned
-- A separate clearing phase lets the physical roll finish before removing knocked pins, without changing scoring or the remaining rack.
-
-### Changed Assumptions
-- Results follow a short pickup animation when pins fall; misses and reduced-motion mode proceed straight to the result.
-
-### Decisions
-- Added headroom above the deck and a vertical glitch-out effect for knocked pins only: offset slices and light streaks rise out of frame.
-- Anchored offscreen pickup effects at the deck edge so they remain visible; standing pins stay in place until the next roll.
-
-### Open Questions
-- Is the glitch duration and brightness satisfying during repeated play?
-
-### Next Experiment
-- Watch strikes, partial racks, and gutter balls on desktop and mobile, and tune the pickup effect if needed.
-
-## 2026-12-01 — Stronger lane perspective
-
-### Challenges
-- A nearly full-width release end leaves little room for gutters without clipping gutter balls.
-- A transparent lane frame also requires clearing the canvas without repainting a rectangular background.
-
-### What We Learned
-- The lane and the gutters can use different horizontal projection scales while preserving the simulated lane edge and shot outcomes.
-
-### Changed Assumptions
-- The lane should have a much stronger taper, while retaining the existing far-end width.
-
-### Decisions
-- Widened the release end to 88% of the canvas and compressed the gutter projection to fit alongside it.
-- Kept the physics world unchanged and projected the ball, trail, pins, and impact consistently.
-- Removed the surrounding frame and canvas background so the glowing lane appears over the page background.
-
-### Open Questions
-- Does the stronger perspective make gutter balls and bank shots clear enough during play?
-
-### Next Experiment
-- Play gutter and bumper shots at both edges on desktop and mobile.
-
-## 2026-12-01 — Physical lane and controller spin
-
-### Challenges
-- The previous trajectory was an analytic curve, and a gutter flag did not stop the ball from interacting with the deck. Pinfall was an energy calculation rather than physical motion.
-- Increasing pin size changes both readability and how closely physical pins interact, so strike availability needs testing alongside visual scale.
-- Narrowing the canvas lane also brings the projected pin centers closer together, so the pin silhouette needs to stay readable without changing collision outcomes.
-
-### What We Learned
-- A gravity-driven rigid-body world can be simulated before a throw and replayed in the existing canvas, keeping the visible motion and scoring based on the same deterministic result.
-- Pin position as well as tilt matters: a pin pushed off its spot is no longer standing for scoring, even if it stays upright.
-- Standard browser gamepads expose sticks and buttons, not a portable Wii Remote tilt signal.
-- A bowling-pin silhouette needs a rounded head, narrow striped neck, and fuller lower body; the previous broad base and low stripe read more like a pawn.
-
-### Changed Assumptions
-- Pin and ball collisions now use 3D rigid bodies and gravity; spin-induced hook remains an arcade force rather than a full oil/friction model.
-- The ball weight can be changed before every roll, including within a frame. Surviving pins are respotted for the next roll.
-
-### Decisions
-- Enlarged rendered pins by 35%, added real lowered gutters and optional bumper walls, and retained a 2D projection for the playfield.
-- Separated release position from throw angle so cross-lane and bumper bank shots are possible. The D-pad sets position, the left stick sets angle and power, the right stick sets spin, and the south face button rolls or continues; Shift + left/right sets angle on the keyboard.
-- Gave bumpers a low-friction, high-restitution contact so angled shots can actually rebound toward the pin deck rather than slide along the wall.
-- Used 6–16 lb ball weights; mass affects physical impacts. A new game resets weight to 12 lb and retains the bumper setting.
-- Narrowed the lane around the arrow markers, reduced the unused outer boards, and restored a deeper near-to-far taper. A minimum deck width keeps the rack readable on smaller screens.
-- Redrew the pins without rescaling the physics world; the result is still an arcade perspective, not a regulation-scale lane.
-
-### Open Questions
-- Does the pin carry, gutter behavior, and control feel need tuning after play-testing on physical controllers and lower-powered devices?
-
-### Next Experiment
-- Play full games with and without bumpers at several weights, and profile precomputed throws on the target Raspberry Pi.
+- Play full games with and without bumpers, at several weights, including strikes, spares, glancing shots, and gutter balls. Check desktop, mobile, and physical-controller play; profile on the target hardware.
 
 ## 2026-11-22 — First playable pass
 
