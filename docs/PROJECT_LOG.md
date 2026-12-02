@@ -18,15 +18,18 @@
 ### Decisions
 - Added lowered gutters, optional bouncy bumpers, 6–16 lb ball weights, larger bowling-pin silhouettes, and a transparent, strongly tapered lane with headroom.
 - Kept the controls in place, added separation above the help, and preserved the lane's underglow. Clearing the entire canvas backing buffer prevents a stale teal line at fractional display scales.
+- Removed the control panel's surrounding box for a more floating, demoscene-inspired interface. The canvas extends below the lane frame so the release ball and underglow aren't clipped without changing the lane projection.
 - Mapped position to the gamepad D-pad, angle and power to the left stick, spin to the right stick, and roll/continue to the south face button. Keyboard Shift + left/right adjusts angle.
 - Burst pins that ultimately count as down at their first ball or pin contact; physics continues after the visual burst. Reduced-motion mode retains physical pin animation without confetti.
 
 ### Open Questions
 - Are pin carry, spin, weight, bank shots, gutters, and the impact effect satisfying and readable in full games?
 - How do controller feel and precomputed-throw performance hold up on a Raspberry Pi?
+- How might a low-poly, wireframe bowler fit the scene without pushing the visual style into retro graphics?
 
 ### Next Experiment
 - Play full games with and without bumpers, at several weights, including strikes, spares, glancing shots, and gutter balls. Check desktop, mobile, and physical-controller play; profile on the target hardware.
+- Evaluate the floating controls and the full release ball and underglow on desktop and mobile before exploring a bowler character.
 
 ## 2026-11-22 — First playable pass
 

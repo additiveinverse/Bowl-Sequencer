@@ -246,7 +246,8 @@ function drawLane(now = performance.now()) {
   }
 
   const width = bounds.width
-  const height = bounds.height
+  // The canvas extends below the frame to leave room for the ball and underglow.
+  const height = element.parentElement.getBoundingClientRect().height
   const centerX = width / 2
   const laneTop = height * 0.2
   const laneBottom = height * 0.96

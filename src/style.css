@@ -54,8 +54,8 @@ h1 { margin: 0; font-size: clamp(26px, 3vw, 38px); line-height: 1; font-weight: 
 h1 span { color: #60eaff; }
 .game-status { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; color: #8d98b6; font: 9px ui-monospace, Consolas, monospace; letter-spacing: .12em; }
 .game-status.rolling i { background: #5beaff; box-shadow: 0 0 12px #5beaff; animation: pulse 650ms infinite alternate; }
-.lane-frame { position: relative; min-height: 250px; height: clamp(250px, calc(100vh - 450px), 340px); }
-.lane-canvas { display: block; width: 100%; height: 100%; }
+.lane-frame { --ground-space: 80px; position: relative; min-height: 250px; height: clamp(250px, calc(100vh - 450px), 340px); margin-bottom: var(--ground-space); }
+.lane-canvas { display: block; width: 100%; height: calc(100% + var(--ground-space)); }
 .lane-caption { position: absolute; z-index: 1; left: 17px; display: flex; gap: 9px; color: #7783a3; font-size: 8px; letter-spacing: .12em; }
 .lane-caption b { color: #d4defc; font-weight: 500; }
 .lane-caption-top { top: 14px; }
@@ -65,7 +65,7 @@ h1 span { color: #60eaff; }
 .lane-footnote b { display: inline-block; margin-right: 4px; padding: 3px 4px; border: 1px solid #303853; color: #c1cbea; font: inherit; }
 .gamepad-hint { margin: 8px 2px 0; color: #7d88a6; font: 8px ui-monospace, Consolas, monospace; letter-spacing: .04em; }
 
-.control-panel { display: flex; flex-direction: column; padding: 16px 16px 13px; border: 1px solid rgba(179, 192, 255, .15); background: linear-gradient(155deg, rgba(22, 27, 47, .92), rgba(11, 14, 25, .94)); }
+.control-panel { display: flex; flex-direction: column; padding: 16px 16px 13px; }
 .roll-result { min-height: 105px; padding-bottom: 13px; border-bottom: 1px solid rgba(179, 192, 255, .13); }
 .roll-result h2 { margin: 9px 0 4px; color: #f4f6ff; font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -.055em; }
 .roll-result.celebration h2 { color: #65f0ff; text-shadow: 0 0 20px rgba(75, 235, 255, .3); }
